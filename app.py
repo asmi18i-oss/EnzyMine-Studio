@@ -9,13 +9,14 @@ import fitz  # PyMuPDF
 import pandas as pd
 import plotly.express as px
 import streamlit as st
+import streamlit.components.v1 as components
 from typing import List, Optional
 from pydantic import BaseModel, Field
 from google import genai
 from google.genai import types
 
 # ==========================================
-# 1. PAGE CONFIG & POLISHED GOOGLE-STYLE UI
+# 1. PAGE CONFIG & HIGH-CONTRAST POLISHED UI
 # ==========================================
 st.set_page_config(
     page_title="EnzyMine Search | Enzyme Kinetics Literature Engine",
@@ -27,61 +28,70 @@ st.set_page_config(
 st.markdown("""
 <style>
     .stApp {
-        background-color: #f8fafc;
-        color: #1e293b;
+        background-color: #f8fafc !important;
+        color: #0f172a !important;
         font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+    }
+    /* Force readable high-contrast buttons across mobile dark/light modes */
+    div.stButton > button {
+        background-color: #1d4ed8 !important;
+        color: #ffffff !important;
+        border: none !important;
+        border-radius: 8px !important;
+        font-weight: 600 !important;
+        padding: 0.45rem 1rem !important;
+        box-shadow: 0 2px 6px rgba(29, 78, 216, 0.25) !important;
+    }
+    div.stButton > button:hover {
+        background-color: #1e40af !important;
+        color: #ffffff !important;
     }
     /* Top Header Banner */
     .top-nav {
         background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 100%);
-        padding: 1.4rem 2rem;
+        padding: 1.3rem 1.6rem;
         border-radius: 14px;
-        margin-bottom: 1.2rem;
-        box-shadow: 0 4px 14px rgba(15, 23, 42, 0.12);
+        margin-bottom: 1.1rem;
+        box-shadow: 0 4px 14px rgba(15, 23, 42, 0.14);
         display: flex;
         justify-content: space-between;
         align-items: center;
         flex-wrap: wrap;
     }
     .top-nav h1 {
-        color: #ffffff;
-        font-size: 1.75rem;
+        color: #ffffff !important;
+        font-size: 1.65rem;
         font-weight: 700;
         margin: 0;
-        letter-spacing: -0.4px;
     }
     .top-nav p {
-        color: #cbd5e1;
-        font-size: 0.88rem;
+        color: #cbd5e1 !important;
+        font-size: 0.86rem;
         margin: 0.25rem 0 0 0;
     }
     .nav-pills {
         display: flex;
-        gap: 10px;
-        margin-top: 6px;
+        gap: 8px;
+        margin-top: 8px;
+        flex-wrap: wrap;
     }
     .nav-pill {
-        background: rgba(255, 255, 255, 0.12);
-        color: #e0f2fe;
-        padding: 4px 12px;
+        background: rgba(255, 255, 255, 0.14);
+        color: #e0f2fe !important;
+        padding: 4px 11px;
         border-radius: 20px;
-        font-size: 0.78rem;
+        font-size: 0.76rem;
         font-weight: 600;
-        border: 1px solid rgba(255, 255, 255, 0.2);
+        border: 1px solid rgba(255, 255, 255, 0.22);
     }
     /* Search Result Cards */
     .g-card {
         background-color: #ffffff;
-        border: 1px solid #e2e8f0;
-        border-radius: 10px;
-        padding: 1rem 1.2rem;
-        margin-bottom: 0.75rem;
-        transition: all 0.18s ease;
-        box-shadow: 0 1px 3px rgba(0, 0, 0, 0.03);
-    }
-    .g-card:hover {
-        border-color: #93c5fd;
-        box-shadow: 0 4px 12px rgba(37, 99, 235, 0.08);
+        border: 1px solid #cbd5e1;
+        border-radius: 12px;
+        padding: 1rem 1.2rem 0.7rem 1.2rem;
+        margin-top: 0.65rem;
+        box-shadow: 0 2px 5px rgba(15, 23, 42, 0.04);
     }
     .g-meta {
         font-size: 0.8rem;
@@ -89,9 +99,9 @@ st.markdown("""
         margin-bottom: 0.25rem;
     }
     .g-title-link {
-        font-size: 1.1rem;
-        font-weight: 600;
-        color: #1d4ed8;
+        font-size: 1.08rem;
+        font-weight: 700;
+        color: #1d4ed8 !important;
         text-decoration: none;
         display: block;
         margin-bottom: 0.35rem;
@@ -99,46 +109,45 @@ st.markdown("""
     }
     .g-title-link:hover {
         text-decoration: underline;
-        color: #1e40af;
     }
     .g-abstract {
-        font-size: 0.87rem;
+        font-size: 0.86rem;
         color: #334155;
-        line-height: 1.5;
-        margin-bottom: 0.45rem;
+        line-height: 1.48;
+        margin-bottom: 0.3rem;
     }
     .tag-oa {
         background-color: #dcfce7;
         color: #166534;
         padding: 2px 9px;
         border-radius: 12px;
-        font-size: 0.74rem;
-        font-weight: 600;
+        font-size: 0.73rem;
+        font-weight: 700;
     }
     .tag-pub {
         background-color: #f1f5f9;
         color: #475569;
         padding: 2px 9px;
         border-radius: 12px;
-        font-size: 0.74rem;
-        font-weight: 500;
+        font-size: 0.73rem;
+        font-weight: 600;
     }
     .tag-src {
         background-color: #eff6ff;
         color: #1e40af;
         padding: 2px 8px;
         border-radius: 12px;
-        font-size: 0.73rem;
-        font-weight: 500;
+        font-size: 0.72rem;
+        font-weight: 600;
     }
     /* In-App Reader Panel */
     .reader-panel {
         background-color: #ffffff;
-        border: 2px solid #2563eb;
+        border: 2px solid #1d4ed8;
         border-radius: 12px;
-        padding: 1.3rem 1.5rem;
-        margin: 1rem 0 1.5rem 0;
-        box-shadow: 0 8px 24px rgba(37, 99, 235, 0.12);
+        padding: 1.2rem 1.4rem;
+        margin: 0.8rem 0 1.4rem 0;
+        box-shadow: 0 10px 28px rgba(29, 78, 216, 0.15);
     }
 </style>
 """, unsafe_allow_html=True)
@@ -319,7 +328,6 @@ def get_gemini_client():
     return genai.Client(api_key=api_key)
 
 def fetch_pdf_smart(pdf_url: str, doi: str) -> Optional[bytes]:
-    """Tries direct PDF URL first, then Unpaywall open-access mirror if DOI is present."""
     headers = {
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/122.0.0.0 Safari/537.36",
         "Accept": "application/pdf,*/*"
@@ -328,7 +336,6 @@ def fetch_pdf_smart(pdf_url: str, doi: str) -> Optional[bytes]:
     if pdf_url and str(pdf_url).startswith("http"):
         urls_to_try.append(str(pdf_url).strip())
 
-    # Check Unpaywall for legal open-access PDF repository link
     if doi and str(doi).strip():
         try:
             up_url = f"https://api.unpaywall.org/v2/{requests.utils.quote(str(doi).strip())}?email=research@enzymine.org"
@@ -349,14 +356,6 @@ def fetch_pdf_smart(pdf_url: str, doi: str) -> Optional[bytes]:
         except Exception:
             continue
     return None
-
-def open_paper_callback(paper_dict: dict):
-    """Callback triggered reliably when user clicks the side 'Open Here' button."""
-    st.session_state["reader_paper"] = paper_dict
-    st.session_state["reader_pdf_bytes"] = fetch_pdf_smart(
-        paper_dict.get("PDF_URL", ""),
-        paper_dict.get("DOI", "")
-    )
 
 def extract_from_pdf_bytes(pdf_bytes: bytes, filename: str, use_vision_fallback: bool = True) -> List[dict]:
     client = get_gemini_client()
@@ -433,7 +432,7 @@ def reconstruct_abstract(inverted_index: dict) -> str:
     return " ".join([w for _, w in word_positions])
 
 def search_literature_full_span(query_text: str, start_year: int, end_year: int) -> pd.DataFrame:
-    headers = {"User-Agent": "EnzyMineSearch/3.1 (mailto:research@enzymine.org)"}
+    headers = {"User-Agent": "EnzyMineSearch/3.2 (mailto:research@enzymine.org)"}
     records = []
 
     raw_terms = [t.strip() for t in query_text.split(",") if t.strip()]
@@ -524,6 +523,7 @@ def search_literature_full_span(query_text: str, start_year: int, end_year: int)
 df_master = load_all_kinetics()
 unique_papers_count = df_master["source_file"].nunique() if not df_master.empty else 0
 
+st.markdown('<div id="top-anchor"></div>', unsafe_allow_html=True)
 st.markdown(f"""
 <div class="top-nav">
     <div>
@@ -547,7 +547,7 @@ tab_search, tab_upload, tab_db, tab_charts, tab_copilot = st.tabs([
 ])
 
 # ==========================================
-# TAB 1: GOOGLE-STYLE SEARCH + WORKING SIDE READER
+# TAB 1: GOOGLE-STYLE SEARCH + MOBILE-PROOF READER
 # ==========================================
 with tab_search:
     s_col1, s_col2 = st.columns([4.5, 1])
@@ -578,10 +578,19 @@ with tab_search:
             st.session_state["page_num"] = 1
 
     # ==========================================
-    # IN-APP READER PANEL (OPENS WHEN SIDE BUTTON IS CLICKED)
+    # IN-APP READER PANEL (AUTO-SCROLLS TO TOP WHEN OPENED)
     # ==========================================
     if st.session_state.get("reader_paper") is not None:
         rp = st.session_state["reader_paper"]
+        
+        # Auto-scroll smoothly to top so mobile user immediately sees the opened reader
+        if st.session_state.get("scroll_to_reader", False):
+            components.html(
+                "<script>window.parent.document.getElementById('top-anchor').scrollIntoView({behavior: 'smooth'});</script>",
+                height=0
+            )
+            st.session_state["scroll_to_reader"] = False
+
         st.markdown('<div class="reader-panel">', unsafe_allow_html=True)
         
         r_head1, r_head2 = st.columns([5, 1])
@@ -589,7 +598,7 @@ with tab_search:
             st.markdown(f"### 📖 {rp.get('Title', 'Publication Viewer')}")
             st.caption(f"Year: {rp.get('Year') or 'N/A'}  •  Journal: {rp.get('Journal') or 'N/A'}  •  DOI: {rp.get('DOI') or 'N/A'}")
         with r_head2:
-            if st.button("✖ Close", key="close_reader_btn", use_container_width=True):
+            if st.button("✖ Close Reader", key="close_reader_btn", use_container_width=True):
                 st.session_state["reader_paper"] = None
                 st.session_state["reader_pdf_bytes"] = None
                 st.rerun()
@@ -615,12 +624,18 @@ with tab_search:
             st.markdown("**Abstract**")
             st.write(rp["Abstract"])
 
+        # Load PDF inside reader if not already loaded
+        if st.session_state.get("reader_pdf_bytes") is None and st.session_state.get("reader_pdf_attempted") != rp.get("Title"):
+            st.session_state["reader_pdf_attempted"] = rp.get("Title")
+            with st.spinner("Checking and loading full-text PDF inside app..."):
+                st.session_state["reader_pdf_bytes"] = fetch_pdf_smart(rp.get("PDF_URL", ""), rp.get("DOI", ""))
+
         if st.session_state.get("reader_pdf_bytes"):
             pdf_bytes = st.session_state["reader_pdf_bytes"]
             doc = fitz.open(stream=pdf_bytes, filetype="pdf")
             
             st.divider()
-            if st.button("🧬 Extract Kinetic Parameters (Km, kcat, Vmax) From This Document", key="extract_from_reader_btn", type="primary"):
+            if st.button("🧬 Extract Kinetic Parameters (Km, kcat, Vmax) From This Document", key="extract_from_reader_btn", use_container_width=True):
                 with st.spinner("Extracting enzyme kinetic parameters via Gemini AI..."):
                     fname = f"{rp.get('Year', 'doc')}_{rp.get('DOI') or 'paper'}.pdf".replace("/", "_")
                     extracted = extract_from_pdf_bytes(pdf_bytes, fname)
@@ -631,8 +646,8 @@ with tab_search:
                     else:
                         st.warning("No numeric Km, kcat, or Vmax constants were detected in this PDF.")
 
-            st.markdown(f"**Document Viewer ({len(doc)} Pages)**")
-            pg = st.slider("Page Number", 1, len(doc), 1, key="pdf_reader_slider")
+            st.markdown(f"**Full Document Viewer ({len(doc)} Pages)**")
+            pg = st.slider("Select Page Number", 1, len(doc), 1, key="pdf_reader_slider")
             pix = doc[pg - 1].get_pixmap(dpi=150)
             st.image(pix.tobytes("png"), caption=f"Page {pg} of {len(doc)}", use_container_width=True)
         else:
@@ -641,7 +656,7 @@ with tab_search:
         st.markdown('</div>', unsafe_allow_html=True)
 
     # ==========================================
-    # SEARCH RESULTS LIST
+    # SEARCH RESULTS LIST (MOBILE-FRIENDLY FULL CARDS)
     # ==========================================
     df_search = st.session_state.get("search_df", pd.DataFrame())
     if not df_search.empty:
@@ -670,31 +685,28 @@ with tab_search:
             link_url = row["PDF_URL"] if str(row["PDF_URL"]).startswith("http") else (row["DOI_Link"] or "#")
             badge_html = '<span class="tag-oa">Open Access</span>' if row["Open_Access"] else '<span class="tag-pub">Publisher Link</span>'
             src_html = f'<span class="tag-src">{row["Source"]}</span>'
-            snippet = (str(row["Abstract"])[:270] + "...") if row["Abstract"] else f"Published in {row['Journal']} ({row['Year']}). Click 'Open Here' to view metadata or read the full document."
+            snippet = (str(row["Abstract"])[:260] + "...") if row["Abstract"] else f"Published in {row['Journal']} ({row['Year']}). Tap 'Read & Extract Inside App' below to view abstract and document."
 
-            # Generate unique hash key per item so button clicks never collide
-            uid_seed = f"{row_num}_{row['DOI']}_{row['Title']}"
-            btn_key = "open_" + hashlib.md5(uid_seed.encode("utf-8")).hexdigest()[:12]
+            uid_seed = f"{curr_page}_{row_num}_{row['DOI']}_{row['Title']}"
+            btn_key = "read_btn_" + hashlib.md5(uid_seed.encode("utf-8")).hexdigest()[:14]
 
-            res_c1, res_c2 = st.columns([5.2, 1])
-            with res_c1:
-                st.markdown(f"""
-                <div class="g-card">
-                    <div class="g-meta">{row['Journal']} • <b>{row['Year'] or 'N/A'}</b> • DOI: {row['DOI'] or 'N/A'} &nbsp;{badge_html} {src_html}</div>
-                    <a class="g-title-link" href="{link_url}" target="_blank">{row['Title']}</a>
-                    <div class="g-abstract">{snippet}</div>
-                </div>
-                """, unsafe_allow_html=True)
-            with res_c2:
-                st.markdown("<div style='height: 22px;'></div>", unsafe_allow_html=True)
-                st.button(
-                    "📖 Open Here",
-                    key=btn_key,
-                    on_click=open_paper_callback,
-                    args=(row.to_dict(),),
-                    use_container_width=True
-                )
+            st.markdown(f"""
+            <div class="g-card">
+                <div class="g-meta">{row['Journal']} • <b>{row['Year'] or 'N/A'}</b> • DOI: {row['DOI'] or 'N/A'} &nbsp;{badge_html} {src_html}</div>
+                <a class="g-title-link" href="{link_url}" target="_blank">{row['Title']}</a>
+                <div class="g-abstract">{snippet}</div>
+            </div>
+            """, unsafe_allow_html=True)
 
+            # High-contrast readable button directly below each card (works cleanly on mobile & desktop)
+            if st.button("📖 Read & Extract Inside App", key=btn_key, use_container_width=True):
+                st.session_state["reader_paper"] = row.to_dict()
+                st.session_state["reader_pdf_bytes"] = None
+                st.session_state["reader_pdf_attempted"] = None
+                st.session_state["scroll_to_reader"] = True
+                st.rerun()
+
+        st.write("")
         p_col1, p_col2, p_col3 = st.columns([1, 2, 1])
         with p_col1:
             if curr_page > 1 and st.button("⬅️ Previous Page", use_container_width=True):
@@ -719,7 +731,7 @@ with tab_upload:
     vision_mode = st.checkbox("Enable Vision OCR for Scanned Historical PDFs (1913–1995)", value=True)
     uploaded_files = st.file_uploader("Select one or more PDF files", type=["pdf"], accept_multiple_files=True)
 
-    if uploaded_files and st.button("🧬 Extract Kinetics Data", type="primary"):
+    if uploaded_files and st.button("🧬 Extract Kinetics Data", use_container_width=True):
         prog_bar = st.progress(0)
         all_new_rows = []
         for idx, up_file in enumerate(uploaded_files):
@@ -813,7 +825,7 @@ with tab_copilot:
         st.info("Extract at least one paper first to query your dataset.")
     else:
         user_q = st.text_input("Ask a question about your extracted kinetics data:")
-        if user_q and st.button("Ask AI", type="primary"):
+        if user_q and st.button("Ask AI", use_container_width=True):
             client = get_gemini_client()
             if client:
                 with st.spinner("Analyzing dataset..."):
