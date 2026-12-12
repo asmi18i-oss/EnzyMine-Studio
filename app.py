@@ -2,6 +2,7 @@ import os
 import io
 import json
 import time
+import hashlib
 import sqlite3
 import requests
 import fitz  # PyMuPDF
@@ -14,7 +15,7 @@ from google import genai
 from google.genai import types
 
 # ==========================================
-# 1. PAGE CONFIG & CLEAN GOOGLE-STYLE UI
+# 1. PAGE CONFIG & POLISHED GOOGLE-STYLE UI
 # ==========================================
 st.set_page_config(
     page_title="EnzyMine Search | Enzyme Kinetics Literature Engine",
@@ -26,76 +27,118 @@ st.set_page_config(
 st.markdown("""
 <style>
     .stApp {
-        background-color: #ffffff;
-        color: #202124;
-        font-family: Arial, sans-serif;
+        background-color: #f8fafc;
+        color: #1e293b;
+        font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
     }
-    .google-brand {
-        text-align: center;
-        padding: 0.5rem 0 0.2rem 0;
+    /* Top Header Banner */
+    .top-nav {
+        background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 100%);
+        padding: 1.4rem 2rem;
+        border-radius: 14px;
+        margin-bottom: 1.2rem;
+        box-shadow: 0 4px 14px rgba(15, 23, 42, 0.12);
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        flex-wrap: wrap;
     }
-    .google-brand h1 {
-        font-size: 2.2rem;
+    .top-nav h1 {
+        color: #ffffff;
+        font-size: 1.75rem;
         font-weight: 700;
-        letter-spacing: -0.5px;
         margin: 0;
-        color: #1a73e8;
+        letter-spacing: -0.4px;
     }
-    .google-brand p {
-        color: #5f6368;
-        font-size: 0.9rem;
-        margin: 0.2rem 0 1rem 0;
+    .top-nav p {
+        color: #cbd5e1;
+        font-size: 0.88rem;
+        margin: 0.25rem 0 0 0;
     }
-    .g-result-card {
-        padding: 0.9rem 0;
-        border-bottom: 1px solid #ebebeb;
+    .nav-pills {
+        display: flex;
+        gap: 10px;
+        margin-top: 6px;
     }
-    .g-cite {
-        color: #202124;
-        font-size: 0.82rem;
-        margin-bottom: 0.15rem;
+    .nav-pill {
+        background: rgba(255, 255, 255, 0.12);
+        color: #e0f2fe;
+        padding: 4px 12px;
+        border-radius: 20px;
+        font-size: 0.78rem;
+        font-weight: 600;
+        border: 1px solid rgba(255, 255, 255, 0.2);
     }
-    .g-cite span {
-        color: #5f6368;
+    /* Search Result Cards */
+    .g-card {
+        background-color: #ffffff;
+        border: 1px solid #e2e8f0;
+        border-radius: 10px;
+        padding: 1rem 1.2rem;
+        margin-bottom: 0.75rem;
+        transition: all 0.18s ease;
+        box-shadow: 0 1px 3px rgba(0, 0, 0, 0.03);
     }
-    .g-title {
-        font-size: 1.15rem;
-        font-weight: 500;
-        color: #1a0dab;
-        text-decoration: none;
-        display: block;
+    .g-card:hover {
+        border-color: #93c5fd;
+        box-shadow: 0 4px 12px rgba(37, 99, 235, 0.08);
+    }
+    .g-meta {
+        font-size: 0.8rem;
+        color: #475569;
         margin-bottom: 0.25rem;
     }
-    .g-title:hover {
+    .g-title-link {
+        font-size: 1.1rem;
+        font-weight: 600;
+        color: #1d4ed8;
+        text-decoration: none;
+        display: block;
+        margin-bottom: 0.35rem;
+        line-height: 1.35;
+    }
+    .g-title-link:hover {
         text-decoration: underline;
+        color: #1e40af;
     }
-    .g-snippet {
-        color: #4d5156;
-        font-size: 0.88rem;
-        line-height: 1.45;
-        margin-bottom: 0.4rem;
+    .g-abstract {
+        font-size: 0.87rem;
+        color: #334155;
+        line-height: 1.5;
+        margin-bottom: 0.45rem;
     }
-    .badge-oa {
-        background-color: #e6f4ea;
-        color: #137333;
-        padding: 2px 8px;
+    .tag-oa {
+        background-color: #dcfce7;
+        color: #166534;
+        padding: 2px 9px;
         border-radius: 12px;
-        font-size: 0.75rem;
+        font-size: 0.74rem;
         font-weight: 600;
     }
-    .badge-sub {
-        background-color: #f1f3f4;
-        color: #5f6368;
+    .tag-pub {
+        background-color: #f1f5f9;
+        color: #475569;
+        padding: 2px 9px;
+        border-radius: 12px;
+        font-size: 0.74rem;
+        font-weight: 500;
+    }
+    .tag-src {
+        background-color: #eff6ff;
+        color: #1e40af;
         padding: 2px 8px;
         border-radius: 12px;
-        font-size: 0.75rem;
+        font-size: 0.73rem;
+        font-weight: 500;
     }
-    .reader-container {
-        background-color: #f8f9fa;
-        border: 1px solid #dadce0;
+    /* In-App Reader Panel */
+    .reader-panel {
+        background-color: #ffffff;
+        border: 2px solid #2563eb;
         border-radius: 12px;
-        padding: 1.2rem;
-        margin: 1rem 0;
+        padding: 1.3rem 1.5rem;
+        margin: 1rem 0 1.5rem 0;
+        box-shadow: 0 8px 24px rgba(37, 99, 235, 0.12);
     }
 </style>
 """, unsafe_allow_html=True)
@@ -275,25 +318,50 @@ def get_gemini_client():
         return None
     return genai.Client(api_key=api_key)
 
-def fetch_pdf_from_url(url: str) -> Optional[bytes]:
-    if not url or not str(url).startswith("http"):
-        return None
+def fetch_pdf_smart(pdf_url: str, doi: str) -> Optional[bytes]:
+    """Tries direct PDF URL first, then Unpaywall open-access mirror if DOI is present."""
     headers = {
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/122.0.0.0 Safari/537.36",
         "Accept": "application/pdf,*/*"
     }
-    try:
-        r = requests.get(url, headers=headers, timeout=20, allow_redirects=True)
-        if r.status_code == 200 and (b"%PDF" in r.content[:25] or "pdf" in r.headers.get("Content-Type", "").lower()):
-            return r.content
-    except Exception:
-        pass
+    urls_to_try = []
+    if pdf_url and str(pdf_url).startswith("http"):
+        urls_to_try.append(str(pdf_url).strip())
+
+    # Check Unpaywall for legal open-access PDF repository link
+    if doi and str(doi).strip():
+        try:
+            up_url = f"https://api.unpaywall.org/v2/{requests.utils.quote(str(doi).strip())}?email=research@enzymine.org"
+            ur = requests.get(up_url, timeout=8)
+            if ur.status_code == 200:
+                best_oa = ur.json().get("best_oa_location") or {}
+                alt_pdf = best_oa.get("url_for_pdf")
+                if alt_pdf and alt_pdf not in urls_to_try:
+                    urls_to_try.append(alt_pdf)
+        except Exception:
+            pass
+
+    for target_url in urls_to_try:
+        try:
+            r = requests.get(target_url, headers=headers, timeout=18, allow_redirects=True)
+            if r.status_code == 200 and (b"%PDF" in r.content[:25] or "pdf" in r.headers.get("Content-Type", "").lower()):
+                return r.content
+        except Exception:
+            continue
     return None
+
+def open_paper_callback(paper_dict: dict):
+    """Callback triggered reliably when user clicks the side 'Open Here' button."""
+    st.session_state["reader_paper"] = paper_dict
+    st.session_state["reader_pdf_bytes"] = fetch_pdf_smart(
+        paper_dict.get("PDF_URL", ""),
+        paper_dict.get("DOI", "")
+    )
 
 def extract_from_pdf_bytes(pdf_bytes: bytes, filename: str, use_vision_fallback: bool = True) -> List[dict]:
     client = get_gemini_client()
     if not client:
-        st.error("GEMINI_API_KEY is missing. Please configure it in Streamlit Secrets.")
+        st.error("GEMINI_API_KEY is missing. Please add it to Streamlit Secrets.")
         return []
 
     doc = fitz.open(stream=pdf_bytes, filetype="pdf")
@@ -365,17 +433,15 @@ def reconstruct_abstract(inverted_index: dict) -> str:
     return " ".join([w for _, w in word_positions])
 
 def search_literature_full_span(query_text: str, start_year: int, end_year: int) -> pd.DataFrame:
-    """Fetches publications across the entire 1913-2026 timeline without cutting off modern papers."""
-    headers = {"User-Agent": "EnzyMineSearch/3.0 (mailto:research@enzymine.org)"}
+    headers = {"User-Agent": "EnzyMineSearch/3.1 (mailto:research@enzymine.org)"}
     records = []
 
-    # Split comma-separated terms or run as primary + synonym queries
     raw_terms = [t.strip() for t in query_text.split(",") if t.strip()]
     if not raw_terms:
         raw_terms = ["Strictosidine glucosidase"]
 
     for q in raw_terms:
-        # 1. OpenAlex (Relevance + full 200 results per query across 1913-2026)
+        # 1. OpenAlex
         try:
             oa_url = "https://api.openalex.org/works"
             params = {
@@ -405,7 +471,7 @@ def search_literature_full_span(query_text: str, start_year: int, end_year: int)
         except Exception:
             pass
 
-        # 2. Europe PMC (Relevance + full 200 results per query across 1913-2026)
+        # 2. Europe PMC
         try:
             epmc_url = "https://www.ebi.ac.uk/europepmc/webservices/rest/search"
             params = {
@@ -450,121 +516,133 @@ def search_literature_full_span(query_text: str, start_year: int, end_year: int)
     df_no_doi = df[df["DOI_clean"] == ""].drop_duplicates(subset=["Title_clean"])
     df_final = pd.concat([df_with_doi, df_no_doi], ignore_index=True).drop(columns=["DOI_clean", "Title_clean"])
     
-    # Sort newest to oldest by default so 2026 down to 1913 are immediately visible
     return df_final.sort_values(by="Year", ascending=False, na_position="last").reset_index(drop=True)
 
 # ==========================================
-# 5. GOOGLE-STYLE HEADER & NAVIGATION
+# 5. POLISHED HEADER & NAVIGATION
 # ==========================================
-st.markdown("""
-<div class="google-brand">
-    <h1>🧬 EnzyMine Search</h1>
-    <p>Enzyme Kinetics Literature Engine (1913–2026) • In-App Reader • Automated Data Extraction</p>
+df_master = load_all_kinetics()
+unique_papers_count = df_master["source_file"].nunique() if not df_master.empty else 0
+
+st.markdown(f"""
+<div class="top-nav">
+    <div>
+        <h1>🧬 EnzyMine Search</h1>
+        <p>Scientific Literature Engine (1913–2026) • In-App Document Reader • Automated Kinetics Extraction</p>
+    </div>
+    <div class="nav-pills">
+        <span class="nav-pill">📊 {len(df_master)} Kinetic Entries</span>
+        <span class="nav-pill">📄 {unique_papers_count} Papers Curated</span>
+        <span class="nav-pill">🔗 UniProt & PubChem Synced</span>
+    </div>
 </div>
 """, unsafe_allow_html=True)
 
-df_master = load_all_kinetics()
-
 tab_search, tab_upload, tab_db, tab_charts, tab_copilot = st.tabs([
-    "🔍 Search & Read Papers",
-    "📄 Upload PDFs",
+    "🔍 Search & Read Literature",
+    "📄 Upload & Extract PDFs",
     f"📊 Kinetics Database ({len(df_master)})",
-    "📈 Analytics",
-    "🤖 AI Co-Pilot"
+    "📈 Analytics & Trends",
+    "🤖 AI Literature Co-Pilot"
 ])
 
 # ==========================================
-# TAB 1: GOOGLE-STYLE SEARCH + IN-APP READER
+# TAB 1: GOOGLE-STYLE SEARCH + WORKING SIDE READER
 # ==========================================
 with tab_search:
-    # Clean Google-style Search Bar
-    s_col1, s_col2 = st.columns([4, 1])
+    s_col1, s_col2 = st.columns([4.5, 1])
     with s_col1:
         search_query = st.text_input(
             "Search literature",
             value="Strictosidine glucosidase, Strictosidine beta-glucosidase, Catharanthus roseus strictosidine, 3.2.1.105",
-            placeholder="Enter enzyme name, EC number, organism, or keyword...",
+            placeholder="Search enzyme name, EC number, organism, or keyword...",
             label_visibility="collapsed"
         )
     with s_col2:
         search_btn = st.button("🔍 Search", type="primary", use_container_width=True)
 
-    # Compact Filter Bar
-    f1, f2, f3, f4 = st.columns([2, 1, 1, 1])
+    f1, f2, f3, f4 = st.columns([2.2, 1.3, 1.1, 0.9])
     with f1:
         yr_range = st.slider("Year Range", 1913, 2026, (1913, 2026), label_visibility="collapsed")
     with f2:
-        sort_order = st.selectbox("Sort By", ["Newest First (2026 → 1913)", "Oldest First (1913 → 2026)"], label_visibility="collapsed")
+        sort_order = st.selectbox("Sort Order", ["Newest First (2026 → 1913)", "Oldest First (1913 → 2026)"], label_visibility="collapsed")
     with f3:
-        oa_only = st.checkbox("Free Open-Access Only", value=False)
+        oa_only = st.checkbox("Open-Access PDFs Only", value=False)
     with f4:
-        results_per_page = st.selectbox("Show", [15, 30, 50, 100], index=0, label_visibility="collapsed")
+        results_per_page = st.selectbox("Results per page", [15, 30, 50, 100], index=0, label_visibility="collapsed")
 
     if search_btn or "search_df" not in st.session_state:
-        with st.spinner("Searching global biochemical archives (1913–2026)..."):
+        with st.spinner("Searching OpenAlex & Europe PMC archives (1913–2026)..."):
             df_res = search_literature_full_span(search_query, yr_range[0], yr_range[1])
             st.session_state["search_df"] = df_res
             st.session_state["page_num"] = 1
 
-    # In-App Reader Panel (Opens directly at the top when user clicks "Open & Read Here")
-    if "reader_paper" in st.session_state and st.session_state["reader_paper"] is not None:
+    # ==========================================
+    # IN-APP READER PANEL (OPENS WHEN SIDE BUTTON IS CLICKED)
+    # ==========================================
+    if st.session_state.get("reader_paper") is not None:
         rp = st.session_state["reader_paper"]
-        st.markdown('<div class="reader-container">', unsafe_allow_html=True)
+        st.markdown('<div class="reader-panel">', unsafe_allow_html=True)
+        
         r_head1, r_head2 = st.columns([5, 1])
         with r_head1:
-            st.markdown(f"### 📖 {rp['Title']}")
-            st.caption(f"Year: {rp['Year']} | Journal: {rp['Journal']} | DOI: {rp['DOI'] or 'N/A'}")
+            st.markdown(f"### 📖 {rp.get('Title', 'Publication Viewer')}")
+            st.caption(f"Year: {rp.get('Year') or 'N/A'}  •  Journal: {rp.get('Journal') or 'N/A'}  •  DOI: {rp.get('DOI') or 'N/A'}")
         with r_head2:
-            if st.button("✖ Close Reader", use_container_width=True):
+            if st.button("✖ Close", key="close_reader_btn", use_container_width=True):
                 st.session_state["reader_paper"] = None
                 st.session_state["reader_pdf_bytes"] = None
                 st.rerun()
 
         act_c1, act_c2, act_c3 = st.columns(3)
         with act_c1:
-            if rp["DOI_Link"]:
-                st.link_button("🌐 Open Publisher Website", rp["DOI_Link"], use_container_width=True)
+            if rp.get("DOI_Link"):
+                st.link_button("🌐 Open Publisher Page", rp["DOI_Link"], use_container_width=True)
         with act_c2:
-            scholar_q = f"https://scholar.google.com/scholar?q={requests.utils.quote(str(rp['Title']))}"
-            st.link_button("🎓 Open in Google Scholar", scholar_q, use_container_width=True)
+            scholar_q = f"https://scholar.google.com/scholar?q={requests.utils.quote(str(rp.get('Title', '')))}"
+            st.link_button("🎓 Find on Google Scholar", scholar_q, use_container_width=True)
         with act_c3:
             if st.session_state.get("reader_pdf_bytes"):
                 st.download_button(
-                    "⬇️ Download PDF File",
+                    "⬇️ Download PDF",
                     data=st.session_state["reader_pdf_bytes"],
-                    file_name=f"{rp['Year']}_paper.pdf",
+                    file_name=f"{rp.get('Year', 'paper')}.pdf",
                     mime="application/pdf",
                     use_container_width=True
                 )
 
-        if rp["Abstract"]:
-            st.markdown("**Abstract:**")
+        if rp.get("Abstract"):
+            st.markdown("**Abstract**")
             st.write(rp["Abstract"])
 
-        # Render PDF Pages Inside App if Available
         if st.session_state.get("reader_pdf_bytes"):
             pdf_bytes = st.session_state["reader_pdf_bytes"]
             doc = fitz.open(stream=pdf_bytes, filetype="pdf")
             
-            if st.button("🧬 Extract Kinetic Parameters (Km, kcat, Vmax) From This File", type="primary"):
-                with st.spinner("Extracting kinetic data via Gemini AI..."):
-                    extracted = extract_from_pdf_bytes(pdf_bytes, f"{rp['Year']}_{rp['DOI'] or 'paper'}.pdf".replace("/", "_"))
+            st.divider()
+            if st.button("🧬 Extract Kinetic Parameters (Km, kcat, Vmax) From This Document", key="extract_from_reader_btn", type="primary"):
+                with st.spinner("Extracting enzyme kinetic parameters via Gemini AI..."):
+                    fname = f"{rp.get('Year', 'doc')}_{rp.get('DOI') or 'paper'}.pdf".replace("/", "_")
+                    extracted = extract_from_pdf_bytes(pdf_bytes, fname)
                     if extracted:
                         save_kinetics_rows(extracted)
                         st.success(f"Extracted and saved {len(extracted)} kinetic records to the database!")
                         st.dataframe(pd.DataFrame(extracted), use_container_width=True)
                     else:
-                        st.warning("No numeric Km, kcat, or Vmax constants found in this document.")
+                        st.warning("No numeric Km, kcat, or Vmax constants were detected in this PDF.")
 
-            st.markdown(f"**Full Document Viewer ({len(doc)} Pages):**")
-            pg = st.slider("Page", 1, len(doc), 1, key="pdf_reader_slider")
+            st.markdown(f"**Document Viewer ({len(doc)} Pages)**")
+            pg = st.slider("Page Number", 1, len(doc), 1, key="pdf_reader_slider")
             pix = doc[pg - 1].get_pixmap(dpi=150)
             st.image(pix.tobytes("png"), caption=f"Page {pg} of {len(doc)}", use_container_width=True)
         else:
-            st.info("Full-text PDF is hosted on the publisher's site. Click 'Open Publisher Website' above to view or download the PDF, then upload it in the 'Upload PDFs' tab for extraction.")
+            st.info("Direct PDF streaming was restricted by the publisher host. Use 'Open Publisher Page' or 'Find on Google Scholar' above to download the PDF, then upload it in the 'Upload & Extract PDFs' tab.")
+        
         st.markdown('</div>', unsafe_allow_html=True)
 
-    # Display Google-Style Search Results List
+    # ==========================================
+    # SEARCH RESULTS LIST
+    # ==========================================
     df_search = st.session_state.get("search_df", pd.DataFrame())
     if not df_search.empty:
         df_view = df_search.copy()
@@ -577,9 +655,8 @@ with tab_search:
 
         min_y = int(df_view["Year"].dropna().min()) if df_view["Year"].notna().any() else yr_range[0]
         max_y = int(df_view["Year"].dropna().max()) if df_view["Year"].notna().any() else yr_range[1]
-        st.caption(f"About {len(df_view)} results ({min_y} – {max_y}) • {int(df_view['Open_Access'].sum())} Open-Access files available")
+        st.caption(f"Showing {len(df_view)} results ({min_y} – {max_y})  •  {int(df_view['Open_Access'].sum())} Open-Access files available")
 
-        # Pagination
         total_pages = max(1, (len(df_view) - 1) // results_per_page + 1)
         curr_page = st.session_state.get("page_num", 1)
         if curr_page > total_pages:
@@ -589,54 +666,58 @@ with tab_search:
         end_idx = start_idx + results_per_page
         page_slice = df_view.iloc[start_idx:end_idx]
 
-        for idx, row in page_slice.iterrows():
+        for row_num, row in page_slice.iterrows():
             link_url = row["PDF_URL"] if str(row["PDF_URL"]).startswith("http") else (row["DOI_Link"] or "#")
-            badge_html = '<span class="badge-oa">Open Access PDF</span>' if row["Open_Access"] else '<span class="badge-sub">Publisher Link</span>'
-            snippet = (str(row["Abstract"])[:260] + "...") if row["Abstract"] else f"Published in {row['Journal']} ({row['Year']}). Click to inspect metadata or open publication."
+            badge_html = '<span class="tag-oa">Open Access</span>' if row["Open_Access"] else '<span class="tag-pub">Publisher Link</span>'
+            src_html = f'<span class="tag-src">{row["Source"]}</span>'
+            snippet = (str(row["Abstract"])[:270] + "...") if row["Abstract"] else f"Published in {row['Journal']} ({row['Year']}). Click 'Open Here' to view metadata or read the full document."
 
-            res_c1, res_c2 = st.columns([5, 1])
+            # Generate unique hash key per item so button clicks never collide
+            uid_seed = f"{row_num}_{row['DOI']}_{row['Title']}"
+            btn_key = "open_" + hashlib.md5(uid_seed.encode("utf-8")).hexdigest()[:12]
+
+            res_c1, res_c2 = st.columns([5.2, 1])
             with res_c1:
                 st.markdown(f"""
-                <div class="g-result-card">
-                    <div class="g-cite">{row['Journal']} <span>• {row['Year'] or 'N/A'} • DOI: {row['DOI'] or 'N/A'}</span> {badge_html}</div>
-                    <a class="g-title" href="{link_url}" target="_blank">{row['Title']}</a>
-                    <div class="g-snippet">{snippet}</div>
+                <div class="g-card">
+                    <div class="g-meta">{row['Journal']} • <b>{row['Year'] or 'N/A'}</b> • DOI: {row['DOI'] or 'N/A'} &nbsp;{badge_html} {src_html}</div>
+                    <a class="g-title-link" href="{link_url}" target="_blank">{row['Title']}</a>
+                    <div class="g-abstract">{snippet}</div>
                 </div>
                 """, unsafe_allow_html=True)
             with res_c2:
-                st.write("")
-                if st.button("📖 Open Here", key=f"open_btn_{idx}", use_container_width=True):
-                    st.session_state["reader_paper"] = row.to_dict()
-                    st.session_state["reader_pdf_bytes"] = None
-                    if str(row["PDF_URL"]).startswith("http"):
-                        with st.spinner("Loading file inside page..."):
-                            st.session_state["reader_pdf_bytes"] = fetch_pdf_from_url(row["PDF_URL"])
-                    st.rerun()
+                st.markdown("<div style='height: 22px;'></div>", unsafe_allow_html=True)
+                st.button(
+                    "📖 Open Here",
+                    key=btn_key,
+                    on_click=open_paper_callback,
+                    args=(row.to_dict(),),
+                    use_container_width=True
+                )
 
-        # Page Navigation Controls
         p_col1, p_col2, p_col3 = st.columns([1, 2, 1])
         with p_col1:
             if curr_page > 1 and st.button("⬅️ Previous Page", use_container_width=True):
                 st.session_state["page_num"] = curr_page - 1
                 st.rerun()
         with p_col2:
-            st.markdown(f"<p style='text-align:center; color:#5f6368;'>Page {curr_page} of {total_pages}</p>", unsafe_allow_html=True)
+            st.markdown(f"<p style='text-align:center; color:#475569; font-weight:600; margin-top:8px;'>Page {curr_page} of {total_pages}</p>", unsafe_allow_html=True)
         with p_col3:
             if curr_page < total_pages and st.button("Next Page ➡️", use_container_width=True):
                 st.session_state["page_num"] = curr_page + 1
                 st.rerun()
     else:
-        st.info("No publications found for this query. Try broadening your keywords.")
+        st.info("No publications found for this query. Try broadening your search keywords.")
 
 # ==========================================
 # TAB 2: UPLOAD PDF FILES
 # ==========================================
 with tab_upload:
-    st.subheader("Upload PDF Files for Kinetic Extraction")
-    st.caption("Supports modern digital papers and scanned historical documents (1913–1995) with automatic UniProt and PubChem alignment.")
+    st.subheader("Upload Research Paper PDFs")
+    st.caption("Extracts Km, kcat, Vmax, pH, and Temperature from digital text, tables, and scanned historical pages (1913–1995) with UniProt & PubChem alignment.")
     
     vision_mode = st.checkbox("Enable Vision OCR for Scanned Historical PDFs (1913–1995)", value=True)
-    uploaded_files = st.file_uploader("Choose PDF files", type=["pdf"], accept_multiple_files=True)
+    uploaded_files = st.file_uploader("Select one or more PDF files", type=["pdf"], accept_multiple_files=True)
 
     if uploaded_files and st.button("🧬 Extract Kinetics Data", type="primary"):
         prog_bar = st.progress(0)
@@ -663,7 +744,7 @@ with tab_upload:
 with tab_db:
     st.subheader("Extracted Enzyme Kinetics Database")
     if df_master.empty:
-        st.info("The database is empty. Open a paper in Search or upload a PDF to extract kinetic constants.")
+        st.info("The database is currently empty. Open a paper in Search or upload a PDF to extract kinetic constants.")
     else:
         f1, f2, f3 = st.columns(3)
         with f1:
